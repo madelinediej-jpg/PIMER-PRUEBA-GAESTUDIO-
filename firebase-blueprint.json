@@ -1,0 +1,81 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique user ID" },
+        "displayName": { "type": "string", "description": "User's display name" },
+        "email": { "type": "string", "format": "email", "description": "User's email address" },
+        "photoURL": { "type": "string", "format": "uri", "description": "URL to user's profile photo" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the profile was created" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "A shared budget group",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique group ID" },
+        "name": { "type": "string", "description": "Name of the group" },
+        "description": { "type": "string", "description": "Description of the group" },
+        "createdBy": { "type": "string", "description": "UID of the user who created the group" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the group was created" },
+        "type": { "type": "string", "enum": ["personal", "household", "trip", "other"], "description": "Type of group" },
+        "memberIds": { "type": "array", "items": { "type": "string" }, "description": "List of member UIDs" },
+        "maxBudget": { "type": "number", "description": "Optional budget limit" },
+        "budgetType": { "type": "string", "enum": ["weekly", "monthly", "total"], "description": "Type of budget period" }
+      },
+      "required": ["name", "createdBy", "createdAt", "type", "memberIds"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "An expense entry within a group",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique expense ID" },
+        "amount": { "type": "number", "description": "Amount of the expense" },
+        "description": { "type": "string", "description": "Description of the expense" },
+        "category": { "type": "string", "description": "Category of the expense" },
+        "paidBy": { "type": "string", "description": "UID of the user who paid" },
+        "date": { "type": "string", "format": "date-time", "description": "Date of the expense" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the entry was created" },
+        "splitType": { "type": "string", "enum": ["equal", "percentage", "exact"], "description": "How the expense is split" }
+      },
+      "required": ["amount", "description", "category", "paidBy", "date", "createdAt", "splitType"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Member details within a group",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "User ID" },
+        "role": { "type": "string", "enum": ["admin", "member"], "description": "Role in the group" },
+        "joinedAt": { "type": "string", "format": "date-time", "description": "When the user joined the group" },
+        "displayName": { "type": "string", "description": "Cached display name" },
+        "email": { "type": "string", "format": "email", "description": "Cached email" }
+      },
+      "required": ["uid", "role", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/groups/{groupId}": {
+      "schema": "Group",
+      "description": "Budget groups"
+    },
+    "/groups/{groupId}/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Expenses for a specific group"
+    },
+    "/groups/{groupId}/members/{memberId}": {
+      "schema": "Member",
+      "description": "Members of a specific group"
+    }
+  }
+}

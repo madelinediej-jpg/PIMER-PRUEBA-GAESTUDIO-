@@ -1,0 +1,112 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isGroupMember(groupData) {
+      return isAuthenticated() && request.auth.uid in groupData.memberIds;
+    }
+
+    function isGroupAdmin(groupData) {
+      return isAuthenticated() && groupData.createdBy == request.auth.uid;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function hasOnlyAllowedFields(allowedFields) {
+      return request.resource.data.keys().hasOnly(allowedFields);
+    }
+
+    // Domain Validators
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'displayName', 'email', 'photoURL', 'createdAt']) &&
+             data.uid == request.auth.uid &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() < 100 &&
+             isValidEmail(data.email) &&
+             ( !('photoURL' in data) || data.photoURL == null || isValidUrl(data.photoURL) ) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidGroup(data) {
+      return hasOnlyAllowedFields(['name', 'description', 'createdBy', 'createdAt', 'type', 'memberIds', 'maxBudget', 'budgetType']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             ( !('description' in data) || data.description == null || (data.description is string && data.description.size() <= 500) ) &&
+             data.createdBy == request.auth.uid &&
+             data.createdAt is timestamp &&
+             data.type in ['personal', 'household', 'trip', 'other'] &&
+             data.memberIds is list && data.memberIds.size() > 0 && data.memberIds.size() <= 50 &&
+             ( !('maxBudget' in data) || data.maxBudget == null || (data.maxBudget is number && data.maxBudget >= 0) ) &&
+             ( !('budgetType' in data) || data.budgetType == null || data.budgetType in ['weekly', 'monthly', 'total'] );
+    }
+
+    function isValidExpense(data) {
+      return hasOnlyAllowedFields(['amount', 'description', 'category', 'paidBy', 'date', 'createdAt', 'splitType']) &&
+             data.amount is number && data.amount > 0 &&
+             data.description is string && data.description.size() > 0 && data.description.size() <= 200 &&
+             data.paidBy is string &&
+             data.date is timestamp &&
+             data.createdAt is timestamp &&
+             data.splitType in ['equal', 'percentage', 'exact'];
+    }
+
+    function isValidMember(data) {
+      return hasOnlyAllowedFields(['uid', 'role', 'joinedAt', 'displayName', 'email']) &&
+             data.uid is string &&
+             data.role in ['admin', 'member'] &&
+             data.joinedAt is timestamp &&
+             ( !('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() < 100) ) &&
+             ( !('email' in data) || data.email == null || isValidEmail(data.email) );
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                      request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /groups/{groupId} {
+      allow read: if isGroupMember(resource.data);
+      allow create: if isAuthenticated() && isValidGroup(request.resource.data);
+      allow update: if isGroupMember(resource.data) && isValidGroup(request.resource.data) && 
+                      request.resource.data.createdBy == resource.data.createdBy &&
+                      request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isGroupAdmin(resource.data);
+
+      match /expenses/{expenseId} {
+        allow read: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
+        allow create: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds && 
+                        isValidExpense(request.resource.data);
+        allow update: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds && 
+                        isValidExpense(request.resource.data) && 
+                        request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
+      }
+
+      match /members/{memberId} {
+        allow read: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
+        allow create: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds && 
+                        isValidMember(request.resource.data);
+        allow update: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds && 
+                        isValidMember(request.resource.data) && 
+                        request.resource.data.uid == resource.data.uid &&
+                        request.resource.data.joinedAt == resource.data.joinedAt;
+        allow delete: if isAuthenticated() && (get(/databases/$(database)/documents/groups/$(groupId)).data.createdBy == request.auth.uid || isOwner(memberId));
+      }
+    }
+  }
+}
